@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>בחינה עם מרקר והקראה</title>
+<meta name="claude:search" content="מציג בחינה (PDF) כמו שהיא, והתלמיד מסמן טקסט בעכבר או באצבע כמו במרקר, והטקסט המסומן נצבע בצהוב ומוקרא בקול. מתאים לבחינות במתמטיקה, כולל הקראת סימנים וצלעות משולש. דומה לקורא מסך או text to speech.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#ecebe6;--card:#fff;--tx:#1f2328;--mute:#6b7280;--ac:#2f6fed;--acx:#fff;--bd:#d9d7cf;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121417;--card:#20242a;--tx:#eceff3;--mute:#9aa3af;--ac:#6c9bff;--acx:#101318;--bd:#343a43}}
+:root[data-theme="dark"]{--bg:#121417;--card:#20242a;--tx:#eceff3;--mute:#9aa3af;--ac:#6c9bff;--acx:#101318;--bd:#343a43}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+main{max-width:940px;margin:0 auto;padding:14px 12px 150px}
+h1{font-size:1.4rem;margin:.2em 0}
+.sub{color:var(--mute);margin:.2em 0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0}
+.drop{border:2px dashed var(--bd);text-align:center;cursor:pointer;padding:30px 10px}
+.drop.over{border-color:var(--ac)}
+button,select{font:inherit;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:9px 14px;cursor:pointer;min-height:44px}
+button.p{background:var(--ac);color:var(--acx);border-color:var(--ac);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row label{display:flex;gap:6px;align-items:center}
+details summary{cursor:pointer;font-weight:600}
+.warn{color:#b45309}
+#pages{display:flex;flex-direction:column;align-items:center;gap:14px}
+.page{position:relative;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25);direction:ltr;flex:none}
+.page canvas{display:block}
+.hl{position:absolute;inset:0;pointer-events:none}
+.hl div{position:absolute;background:rgba(255,226,0,.5);mix-blend-mode:multiply;border-radius:2px}
+.hl div.t{background:rgba(47,111,237,.35)}
+.lines .textLayer,.lines .textLayer *{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer}
+.textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-align:initial;-webkit-text-size-adjust:none}
+.textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0% 0%}
+.textLayer ::selection{background:rgba(47,111,237,.35)}
+.textLayer .endOfContent{display:block;position:absolute;inset:0;top:100%;z-index:-1;cursor:default;user-select:none}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--bd);padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));box-shadow:0 -4px 14px rgba(0,0,0,.15);z-index:20}
+#bar .in{max-width:940px;margin:0 auto}
+#prev{font-size:.95rem;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:8px;min-height:1.4em}
+</style>
+</head>
+<body>
+<main>
+<h1>🖍️ בחינה עם מרקר והקראה</h1>
+<p class="sub">מעלים את הבחינה, ואז מסמנים בעכבר או באצבע את השאלה או המשפט שרוצים לשמוע. הטקסט נצבע בצהוב ומוקרא.</p>
+
+<div class="card drop" id="drop">
+  <div><b>גררו לכאן את קובץ הבחינה (PDF)</b> או לחצו לבחירה</div>
+  <input type="file" id="file" accept=".pdf" hidden>
+</div>
+<div id="msg" class="sub"></div>
+
+<details class="card">
+  <summary>⚙️ הגדרות</summary>
+  <div class="row" style="margin-top:10px">
+    <label>קול: <select id="voice"></select></label>
+    <button id="vprev" type="button">▶ שמע דוגמה</button>
+    <label><input type="checkbox" id="heonly" checked> עברית בלבד</label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <label>מהירות: <input type="range" id="rate" min="0.5" max="1.6" step="0.1" value="0.9"> <span id="rv">0.9</span></label>
+    <label>גובה קול: <input type="range" id="pitch" min="0.6" max="1.5" step="0.1" value="1"> <span id="pv">1</span></label>
+  </div>
+  <div class="row" style="margin-top:8px"><b>סגנונות:</b>
+    <button class="pre" type="button" data-r="0.9" data-p="1">רגיל</button>
+    <button class="pre" type="button" data-r="0.7" data-p="1">רגוע ואיטי</button>
+    <button class="pre" type="button" data-r="0.55" data-p="1">איטי מאוד וברור</button>
+    <button class="pre" type="button" data-r="1.3" data-p="1">מהיר</button>
+    <button class="pre" type="button" data-r="0.9" data-p="0.7">עמוק</button>
+    <button class="pre" type="button" data-r="0.9" data-p="1.3">בהיר</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <label><input type="checkbox" id="auto" checked> הקראה אוטומטית בסיום סימון</label>
+    <label><input type="checkbox" id="mark" checked> השאר סימון צהוב</label>
+    <label><input type="checkbox" id="math" checked> הקראת סימנים מתמטיים</label>
+  </div>
+  <div id="vwarn" class="warn" style="margin-top:8px"></div>
+  <div style="margin-top:12px"><b>📝 הטקסט שנשלח להקראה</b> <span class="sub">(לבדיקה: אם יש שגיאה כאן הבעיה בטקסט, אם הוא תקין הבעיה בקול)</span>
+    <textarea id="spoken" readonly style="width:100%;min-height:80px;font:inherit;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:8px;margin-top:6px"></textarea></div>
+  <div style="margin-top:12px"><b>🔤 תיקוני הגייה</b> <span class="sub">(שורה לכל תיקון: מילה=איך להגות. אפשר להשתמש בניקוד או באיות אחר)</span>
+    <textarea id="dict" style="width:100%;min-height:90px;font:inherit;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:8px;margin-top:6px">אפור=אָפוֹר
+באפור=בְּאָפוֹר
+האפור=הָאָפוֹר</textarea>
+    <button type="button" id="dtest" style="margin-top:6px">▶ בדוק הגייה</button>
+    <div style="margin-top:14px"><b>🧪 מצא הגייה שעובדת</b>
+      <div class="row" style="margin-top:6px"><input id="vw" value="באפור" style="font:inherit;padding:8px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)"><button type="button" id="vgen">הצג וריאנטים</button></div>
+      <div id="vlist"></div></div></div>
+</details>
+
+<div id="pages"></div>
+</main>
+
+<div id="bar"><div class="in">
+  <div id="prev">סמנו טקסט בבחינה כדי לשמוע אותו</div>
+  <div class="row">
+    <button class="p" id="read">🔊 הקרא את המסומן</button>
+    <button id="again">🔁 שוב</button>
+    <button id="stop">⏹ עצור</button>
+    <button id="mode" type="button">📄 מצב: שורות</button>
+    <button id="rng" type="button">📏 טווח שורות</button>
+    <button id="undo">↩ בטל סימון</button>
+    <button id="clear">🧽 נקה הכל</button>
+  </div>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const synth=window.speechSynthesis;
+let pdf=null,pages=[],marks=[],pending=null,lastText='',run=0,cssW=0,voices=[],temp=null,lineCache=null,anchor=null,rangeMode=false,lineMode=true;
+
+// ---------- Voices ----------
+function loadVoices(){
+  voices=synth?synth.getVoices():[];
+  const sel=$('voice'),prev=sel.value;
+  const isHe=v=>/^(he|iw)/i.test(v.lang);let s=[...voices].sort((a,b)=>(isHe(b)|0)-(isHe(a)|0));
+  if($('heonly').checked&&s.some(isHe))s=s.filter(isHe);
+  sel.innerHTML=s.map(v=>`<option value="${v.voiceURI}">${v.name} (${v.lang})</option>`).join('');
+  if(prev)sel.value=prev;
+  const he=voices.some(v=>/^(he|iw)/i.test(v.lang));
+  $('vwarn').textContent=!synth?'הדפדפן לא תומך בהקראה.':(!he&&voices.length?'לא נמצא קול עברי במכשיר. מומלץ להתקין קול עברית או להשתמש ב-Chrome / Edge / Safari.':'');
+}
+if(synth){loadVoices();synth.onvoiceschanged=loadVoices;setTimeout(loadVoices,600);setTimeout(loadVoices,2000)}
+$('rate').oninput=e=>$('rv').textContent=e.target.value;
+$('pitch').oninput=e=>$('pv').textContent=e.target.value;
+const SAMPLE='שלום, כך נשמע הקול הזה. שאלה מספר 1: כמה תוכים ירוקים היו באי בתחילת שנת 2010?';
+$('vprev').onclick=()=>speak(SAMPLE);
+$('voice').onchange=()=>speak(SAMPLE);
+$('heonly').onchange=loadVoices;
+document.querySelectorAll('.pre').forEach(b=>b.onclick=()=>{
+  $('rate').value=b.dataset.r;$('pitch').value=b.dataset.p;
+  $('rv').textContent=b.dataset.r;$('pv').textContent=b.dataset.p;speak(SAMPLE)});
+
+// ---------- Text to speech ----------
+const HE=/[\u0590-\u05FF]/,OP=/^[+−–\-=<>×÷*^\/]$/;
+const MON=['בינואר','בפברואר','במרץ','באפריל','במאי','ביוני','ביולי','באוגוסט','בספטמבר','באוקטובר','בנובמבר','בדצמבר'];
+function orderText(toks){
+  toks.sort((a,b)=>a.y-b.y);
+  const lines=[];
+  toks.forEach(k=>{const l=lines[lines.length-1];
+    if(l&&Math.abs(k.y-l.y)<Math.max(k.h,l.h)*0.5){l.k.push(k);l.y=(l.y*(l.k.length-1)+k.y)/l.k.length;l.h=Math.max(l.h,k.h)}
+    else lines.push({y:k.y,h:k.h,k:[k]})});
+  return lines.map(l=>{
+    const he=l.k.some(k=>HE.test(k.t));
+    l.k.sort((a,b)=>he?b.x-a.x:a.x-b.x);
+    if(he){const out=[];let run=[];
+      const flush=()=>{if(run.some(k=>OP.test(k.t)))run.reverse();out.push(...run);run=[]};
+      l.k.forEach(k=>{if(HE.test(k.t)||(!/[\w\u0590-\u05FF]/.test(k.t)&&!OP.test(k.t))){flush();out.push(k)}else run.push(k)});
+      flush();l.k=out}
+    return l.k.map(k=>k.t).join(' ');
+  }).join('\n');
+}
+function prep(s){
+  return s.replace(/^\s*(?:\.(\d{1,2})|(\d{1,2})\.)(?=\s)/gm,(m,a,b)=>'מספר '+(a||b)+': ')
+   .replace(/^\s*(?:([א-ת])\.|\.([א-ת]))(?=\s)/gm,(m,a,b)=>'סעיף '+(a||b)+': ')
+   .replace(/\((\d{1,2})\)/g,' תת סעיף $1 ')
+   .replace(/\b(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})\b/g,(m,d,mo,y)=>d+' '+(MON[+mo-1]||mo)+' '+y)
+   .replace(/(\d),(?=\d{3}\b)/g,'$1')
+   .replace(/(\d)\.(\d)/g,'$1 נקודה $2');
+}
+try{const d=localStorage.getItem('dict');if(d!==null)$('dict').value=d}catch(e){}
+$('dict').oninput=()=>{try{localStorage.setItem('dict',$('dict').value)}catch(e){}};
+$('dtest').onclick=()=>{const l=$('dict').value.split('\n').map(x=>x.split('=')[0].trim()).filter(Boolean);speak(l.join('. '))};
+function variants(w){
+  const P=/^[\u05d1\u05dc\u05de\u05d4\u05d5\u05db\u05e9]/,v=[w,w.replace(/\u05d0/g,'\u05e2')];
+  if(P.test(w)&&w.length>2){const a=w[0],r=w.slice(1);v.push(a+' '+r,a+'\u05be'+r,a+'\u05b7'+r.replace(/^\u05d0/,'\u05e2'))}
+  v.push(w.replace(/\u05d0/g,'\u05d0\u05b7'),w.replace(/\u05e4/g,'\u05e4\u05bc'),
+    w.replace(/\u05d0/,'\u05d0\u05d0'),w.replace(/\u05d0/,'\u05d0\u200c'),w.replace(/\u05d0/,'\u05d0\u05b2'),
+    w.replace(/\u05d5/g,'\u05d5\u05b9'),w.replace(/\u05d5/g,'\u05d5\u05bc'),w.replace(/\u05d0/,'\u05d0 ').trim());
+  return[...new Set(v)];
+}
+$('vgen').onclick=()=>{
+  const w=$('vw').value.trim();if(!w)return;
+  const box=$('vlist');box.innerHTML='';
+  variants(w).forEach(t=>{
+    const r=document.createElement('div');r.className='row';r.style.margin='6px 0';
+    const s=document.createElement('span');s.textContent=t;s.style.cssText='min-width:110px;font-size:1.2rem';
+    const p=document.createElement('button');p.type='button';p.textContent='\u25b6';p.onclick=()=>speak('\u05e6\u05d1\u05e2 '+t,true);
+    const u=document.createElement('button');u.type='button';u.textContent='\u2714 \u05d4\u05e9\u05ea\u05de\u05e9';
+    u.onclick=()=>{const L=$('dict').value.split('\n').filter(l=>l.trim()&&l.split('=')[0].trim()!==w);L.push(w+'='+t);$('dict').value=L.join('\n');$('dict').oninput();u.textContent='\u2714 \u05e0\u05d5\u05e1\u05e3'};
+    r.append(s,p,u);box.append(r);
+  });
+};
+function applyDict(s){
+  ($('dict').value||'').split('\n').forEach(l=>{
+    const i=l.indexOf('=');if(i<1)return;
+    const a=l.slice(0,i).trim(),b=l.slice(i+1).trim();if(!a)return;
+    s=s.replace(new RegExp('(?<![א-ת])'+a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![א-ת])','g'),()=>b);
+  });
+  return s;
+}
+const LN={A:'איי',B:'בי',C:'סי',D:'די',E:'אי',F:'אף',G:'ג׳י',H:'אייץ׳',I:'איי',J:'ג׳יי',K:'קיי',L:'אל',M:'אם',N:'אן',O:'או',P:'פי',Q:'קיו',R:'אר',S:'אס',T:'טי',U:'יו',V:'וי',W:'דאבליו',X:'אקס',Y:'וואי',Z:'זד'};
+function clean(s){
+  return s.replace(/[\u0591-\u05C7]/g,'').replace(/([\u05d5\u05d1\u05dc\u05d4\u05db\u05de\u05e9])\u05be\s*/g,'$1-').replace(/\u05be/g,'-');
+}
+function norm(s){
+  s=applyDict(clean(prep(s)));
+  if(!$('math').checked)return s;
+  s=s.replace(/(\d)([a-zA-Z])/g,'$1 $2').replace(/\b[A-Za-z]{1,4}\b/g,m=>m.length>1&&/[a-z]/.test(m)?m:m.split('').map(c=>LN[c.toUpperCase()]).join(' '))
+   .replace(/ס["”״]מ/g,' סנטימטר ').replace(/ק["”״]מ/g,' קילומטר ');
+  [[/△|∆/g,' משולש '],[/∠/g,' זווית '],[/√/g,' שורש של '],[/≤/g,' קטן או שווה ל '],[/≥/g,' גדול או שווה ל '],[/≠/g,' לא שווה ל '],
+   [/×|·|\*/g,' כפול '],[/÷/g,' חלקי '],[/π/g,' פאי '],[/[°º]/g,' מעלות '],[/%/g,' אחוז '],[/²/g,' בריבוע '],[/³/g,' בשלישית '],
+   [/\^\s*2\b/g,' בריבוע '],[/\^\s*\(?(-?\w+)\)?/g,' בחזקת $1 '],[/=/g,' שווה '],[/</g,' קטן מ '],[/>/g,' גדול מ '],[/\+/g,' ועוד '],
+   [/(\d|[a-zA-Z)])\s*\/\s*(\d|[a-zA-Z(])/g,'$1 חלקי $2'],[/(\d|[a-zA-Z)])\s*[−–-]\s*(?=\d|[a-zA-Z(])/g,'$1 פחות ']
+  ].forEach(([r,t])=>s=s.replace(r,t));
+  return s;
+}
+function chunks(t){
+  const parts=t.split(/(?<=[.!?:;\n])\s+/),out=[];let c='';
+  for(const p of parts){if((c+' '+p).length>180&&c){out.push(c);c=p}else c=c?c+' '+p:p}
+  if(c.trim())out.push(c);return out;
+}
+function speak(text,raw){
+  if(!synth)return;
+  const my=++run;synth.cancel();const full=raw?text:norm(text);$('spoken').value=full;
+  const v=voices.find(x=>x.voiceURI===$('voice').value);
+  setTimeout(()=>{if(my!==run)return;chunks(full).forEach(c=>{
+    const u=new SpeechSynthesisUtterance(c);
+    if(v){u.voice=v;u.lang=v.lang}else u.lang='he-IL';
+    u.rate=+$('rate').value;u.pitch=+$('pitch').value;synth.speak(u);
+  })},60);
+}
+
+// ---------- PDF rendering ----------
+async function load(f){
+  $('msg').textContent='טוען את הבחינה...';
+  try{
+    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+    marks=[];pending=null;$('drop').hidden=true;
+    await renderAll();
+  }catch(e){$('msg').textContent='שגיאה בטעינת הקובץ: '+e.message}
+}
+async function renderAll(){
+  const box=$('pages');box.innerHTML='';pages=[];lineCache=null;temp=null;anchor=null;
+  cssW=Math.min(box.clientWidth||innerWidth,900);
+  const dpr=window.devicePixelRatio||1;let hasText=false;
+  for(let n=1;n<=pdf.numPages;n++){
+    const pg=await pdf.getPage(n);
+    const sc=cssW/pg.getViewport({scale:1}).width,vp=pg.getViewport({scale:sc});
+    const div=document.createElement('div');div.className='page';
+    div.style.width=vp.width+'px';div.style.height=vp.height+'px';
+    const cv=document.createElement('canvas');cv.width=vp.width*dpr;cv.height=vp.height*dpr;
+    cv.style.width='100%';cv.style.height='100%';
+    const hl=document.createElement('div');hl.className='hl';
+    const tl=document.createElement('div');tl.className='textLayer';tl.style.setProperty('--scale-factor',sc);
+    div.append(cv,hl,tl);box.append(div);pages.push({div,hl});
+    await pg.render({canvasContext:cv.getContext('2d'),viewport:pg.getViewport({scale:sc*dpr})}).promise;
+    const tc=await pg.getTextContent();if(tc.items.length)hasText=true;
+    await pdfjsLib.renderTextLayer({textContentSource:tc,container:tl,viewport:vp,textDivs:[]}).promise;
+    if(n===1)drawMarks();
+  }
+  drawMarks();
+  lineCache=null;
+  $('msg').textContent=hasText?'':'⚠️ בקובץ אין שכבת טקסט (כנראה סריקה), לכן אי אפשר לסמן בו טקסט.';
+}
+let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{
+  const w=Math.min($('pages').clientWidth||innerWidth,900);if(pdf&&Math.abs(w-cssW)>40)renderAll()},300)});
+
+// ---------- Marker ----------
+function drawMarks(){
+  pages.forEach(p=>p.hl.innerHTML='');
+  const all=marks.map(g=>[g,0]);if(temp)all.push([temp,1]);
+  all.forEach(([g,t])=>g.forEach(r=>{
+    const p=pages[r.i];if(!p)return;
+    const d=document.createElement('div');if(t)d.className='t';
+    d.style.cssText=`left:${r.x*100}%;top:${r.y*100}%;width:${r.w*100}%;height:${r.h*100}%`;
+    p.hl.append(d);
+  }));
+}
+function selInfo(){
+  const s=getSelection();if(!s.rangeCount||s.isCollapsed)return null;
+  const r=s.getRangeAt(0),box=$('pages');
+  if(!box.contains(r.commonAncestorContainer))return null;
+  const w=document.createTreeWalker(box,NodeFilter.SHOW_TEXT),parts=[],group=[],toks=[];let n;
+  while(n=w.nextNode()){
+    if(!r.intersectsNode(n))continue;
+    const q=document.createRange();q.selectNodeContents(n);
+    if(n===r.startContainer)q.setStart(n,r.startOffset);
+    if(n===r.endContainer)q.setEnd(n,r.endOffset);
+    const t=q.toString();if(!t.trim())continue;
+    parts.push(t);
+    {const so=n===r.startContainer?r.startOffset:0,eo=n===r.endContainer?r.endOffset:n.length,re=/\S+/g,sub=n.data.slice(so,eo);let m;
+     while(m=re.exec(sub)){const tt=m[0].replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');if(!tt)continue;
+       const k=document.createRange();k.setStart(n,so+m.index);k.setEnd(n,so+m.index+m[0].length);
+       const b=k.getBoundingClientRect();toks.push({t:tt,x:b.left+b.width/2,y:b.top+b.height/2,h:b.height||1})}}
+    for(const c of q.getClientRects()){
+      if(c.width<1)continue;
+      const cx=c.left+c.width/2,cy=c.top+c.height/2;
+      pages.forEach((p,i)=>{const b=p.div.getBoundingClientRect();
+        if(cx>=b.left&&cx<=b.right&&cy>=b.top&&cy<=b.bottom)
+          group.push({i,x:(c.left-b.left)/b.width,y:(c.top-b.top)/b.height,w:c.width/b.width,h:c.height/b.height})});
+    }
+  }
+  return parts.length?{text:(orderText(toks)||parts.join(' ')).trim(),group}:null;
+}
+let st;document.addEventListener('selectionchange',()=>{clearTimeout(st);st=setTimeout(()=>{
+  const i=selInfo();if(i){pending=i;$('prev').textContent='מסומן: '+i.text}},120)});
+function doRead(info){
+  const i=info||selInfo()||pending;
+  if(!i){$('prev').textContent='קודם סמנו טקסט בבחינה.';return}
+  lastText=i.text;
+  if($('mark').checked)marks.push(i.group);
+  temp=null;anchor=null;drawMarks();
+  getSelection().removeAllRanges();pending=null;
+  $('prev').textContent='🔊 '+i.text;
+  speak(i.text);
+}
+$('read').onclick=()=>doRead();
+
+// ---------- Line snapping mode ----------
+function buildLines(){
+  if(lineCache)return lineCache;
+  const w=document.createTreeWalker($('pages'),NodeFilter.SHOW_TEXT),toks=[],sx=scrollX,sy=scrollY;let n;
+  while(n=w.nextNode()){
+    const pe=n.parentElement&&n.parentElement.closest('.page');if(!pe)continue;
+    const pi=pages.findIndex(p=>p.div===pe),re=/\S+/g;let m;
+    while(m=re.exec(n.data)){
+      const tt=m[0].replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');if(!tt)continue;
+      const k=document.createRange();k.setStart(n,m.index);k.setEnd(n,m.index+m[0].length);
+      const b=k.getBoundingClientRect();if(b.width<1)continue;
+      toks.push({t:tt,x:b.left+b.width/2+sx,y:b.top+b.height/2+sy,h:b.height||1,top:b.top+sy,bot:b.bottom+sy,l:b.left+sx,r:b.right+sx,p:pi});
+    }
+  }
+  toks.sort((a,b)=>a.p-b.p||a.y-b.y);
+  const L=[];
+  toks.forEach(k=>{const l=L[L.length-1];
+    if(l&&l.p===k.p&&Math.abs(k.y-l.y)<Math.max(k.h,l.h)*0.5){l.toks.push(k);l.y=(l.y*(l.toks.length-1)+k.y)/l.toks.length;l.h=Math.max(l.h,k.h);l.top=Math.min(l.top,k.top);l.bot=Math.max(l.bot,k.bot);l.l=Math.min(l.l,k.l);l.r=Math.max(l.r,k.r)}
+    else L.push({p:k.p,y:k.y,h:k.h,top:k.top,bot:k.bot,l:k.l,r:k.r,toks:[k]})});
+  return lineCache=L;
+}
+function lineAt(y,force){
+  const L=buildLines();let best=-1,bd=1e9;
+  L.forEach((l,i)=>{const d=y<l.top?l.top-y:y>l.bot?y-l.bot:0;if(d<bd){bd=d;best=i}});
+  return(force||bd<=18)?best:-1;
+}
+function fromLines(a,b){
+  const L=buildLines(),sel=L.slice(Math.min(a,b),Math.max(a,b)+1),group=[];
+  sel.forEach(l=>{const pg=pages[l.p].div.getBoundingClientRect(),pl=pg.left+scrollX,pt=pg.top+scrollY;
+    group.push({i:l.p,x:(l.l-pl)/pg.width,y:(l.top-pt)/pg.height,w:(l.r-l.l)/pg.width,h:(l.bot-l.top)/pg.height})});
+  return{text:orderText(sel.flatMap(l=>l.toks.map(k=>({...k})))).trim(),group};
+}
+function finish(a,b){
+  if(a<0||b<0){temp=null;drawMarks();return}
+  const info=fromLines(a,b);
+  if(rangeMode){rangeMode=false;$('rng').classList.remove('p')}
+  anchor=null;
+  if($('auto').checked)doRead(info);
+  else{pending=info;temp=info.group;drawMarks();$('prev').textContent='מסומן: '+info.text}
+}
+function tap(i){
+  if(i<0)return;
+  if(rangeMode&&anchor===null){anchor=i;temp=fromLines(i,i).group;drawMarks();$('prev').textContent='נבחרה שורה ראשונה. עכשיו לחצו על השורה האחרונה.';return}
+  finish(rangeMode?anchor:i,i);
+}
+let down=null,raf=0;
+const pgs=$('pages');
+pgs.addEventListener('pointerdown',e=>{
+  if(!lineMode||!e.target.closest('.page'))return;
+  down={x:e.clientX,y:e.clientY+scrollY,t:e.pointerType,moved:false,a:lineAt(e.clientY+scrollY,true)};
+});
+pgs.addEventListener('pointermove',e=>{
+  if(!down||down.t!=='mouse'||e.buttons!==1)return;
+  const y=e.clientY+scrollY,a=down.a;
+  if(!down.moved&&Math.abs(y-down.y)<8)return;
+  down.moved=true;
+  cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{temp=fromLines(a,lineAt(y,true)).group;drawMarks()});
+});
+pgs.addEventListener('pointercancel',()=>{down=null});
+document.addEventListener('pointerup',e=>{
+  if(!down)return;const d=down;down=null;cancelAnimationFrame(raf);
+  const y=e.clientY+scrollY;
+  if(d.t==='mouse'&&d.moved)finish(d.a,lineAt(y,true));
+  else if(Math.hypot(e.clientX-d.x,y-d.y)<10)tap(lineAt(d.y,false));
+});
+function setMode(){
+  document.body.classList.toggle('lines',lineMode);
+  $('mode').textContent=lineMode?'📄 מצב: שורות':'✍️ מצב: חופשי';
+  $('rng').hidden=!lineMode;
+  getSelection().removeAllRanges();anchor=null;temp=null;drawMarks();
+}
+$('mode').onclick=()=>{lineMode=!lineMode;setMode()};
+$('rng').onclick=()=>{
+  rangeMode=!rangeMode;anchor=null;temp=null;drawMarks();
+  $('rng').classList.toggle('p',rangeMode);
+  $('prev').textContent=rangeMode?'לחצו על השורה הראשונה ואז על השורה האחרונה.':'סמנו טקסט בבחינה כדי לשמוע אותו';
+};
+setMode();
+$('again').onclick=()=>lastText&&speak(lastText);
+$('stop').onclick=()=>{run++;synth&&synth.cancel()};
+$('undo').onclick=()=>{marks.pop();drawMarks()};
+$('clear').onclick=()=>{marks=[];drawMarks()};
+document.querySelectorAll('#bar button').forEach(b=>b.addEventListener('mousedown',e=>e.preventDefault()));
+['pointerup','touchend'].forEach(ev=>document.addEventListener(ev,e=>{
+  if(!$('auto').checked||e.target.closest('#bar'))return;
+  setTimeout(()=>{if(selInfo())doRead()},150);
+}));
+
+// ---------- Upload ----------
+const drop=$('drop');
+drop.onclick=()=>$('file').click();
+$('file').onchange=e=>e.target.files[0]&&load(e.target.files[0]);
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>e.dataTransfer.files[0]&&load(e.dataTransfer.files[0]));
+</script>
+</body>
+</html>
