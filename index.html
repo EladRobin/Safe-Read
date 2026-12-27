@@ -160,13 +160,15 @@ function currentAdminToken(){return sessionStorage.getItem('safeReadAdminToken')
 async function adminFetch(path, options={}) {
   return fetch(API_BASE+path,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAdminToken(),...(options.headers||{})},cache:'no-store'});
 }
+let adminAuthenticated=false;
 async function refreshAdminTests() {
+  adminAuthenticated=false;
   adminList.innerHTML='טוען...';
   try{
     const r=await adminFetch('/api/admin/tests');
     if(r.status===401){sessionStorage.removeItem('safeReadAdminToken');throw new Error('קוד הניהול שגוי.')}
     if(!r.ok)throw new Error('לא ניתן לטעון את תיקיית המקור ('+r.status+').');
-    const data=await r.json();adminList.innerHTML='';
+    const data=await r.json();adminAuthenticated=true;adminList.innerHTML='';
     if(!data.tests.length){adminList.textContent='לא נמצאו קובצי PDF בתיקיית המקור.';return}
     data.tests.forEach(t=>{
       const row=makeNode('div');row.style.cssText='display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--bd);padding:10px 0';
@@ -187,14 +189,14 @@ async function refreshAdminTests() {
       check.onchange=saveTest;save.onclick=saveTest;
       row.append(check,title,save,status);adminList.append(row);
     });
-  }catch(e){adminList.textContent=e.message}
+  }catch(e){adminList.textContent=e.message;adminAuthenticated=false}
 }
 $('adminLogin').onclick=async()=>{
   const token=$('adminToken').value.trim();if(!token){$('adminStatus').textContent='יש להזין קוד ניהול.';return}
   sessionStorage.setItem('safeReadAdminToken',token);
   $('adminStatus').textContent='בודק הרשאה...';
   await refreshAdminTests();
-  if(adminList.textContent.includes('קוד הניהול שגוי'))$('adminStatus').textContent='הכניסה נכשלה.';
+  if(!adminAuthenticated){sessionStorage.removeItem('safeReadAdminToken');$('adminStatus').textContent='הכניסה נכשלה. בדוק את הקוד ואת הגדרות השירות.';$('adminLogout').hidden=true;}
   else{$('adminStatus').textContent='מחובר לממשק הניהול.';$('adminLogout').hidden=false;$('adminToken').value='';}
 };
 $('adminLogout').onclick=()=>{
