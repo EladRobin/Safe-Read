@@ -45,6 +45,22 @@ details summary{cursor:pointer;font-weight:600}
 <h1>🖍️ בחינה עם מרקר והקראה</h1>
 <p class="sub">מעלים את הבחינה, ואז מסמנים בעכבר או באצבע את השאלה או המשפט שרוצים לשמוע. הטקסט נצבע בצהוב ומוקרא.</p>
 
+<section class="card" id="cloudLibrary">
+  <h2 style="font-size:1.1rem;margin:0 0 8px">📚 בחינות שפורסמו</h2>
+  <p class="sub" style="margin:0 0 10px">כאן יופיעו הבחינות שאושרו לפרסום.</p>
+  <div id="cloudTestList" class="row"><span class="sub">טוען רשימת בחינות...</span></div>
+</section>
+<details class="card" id="adminPanel">
+  <summary>🔐 ניהול פרסום בחינות</summary>
+  <p class="sub">הכניסה מיועדת לצוות המורשה בלבד. תלמידים אינם צריכים להתחבר.</p>
+  <div class="row" style="margin-top:10px">
+    <input id="adminToken" type="password" autocomplete="current-password" placeholder="קוד ניהול" style="flex:1;min-width:180px;font:inherit;padding:9px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx)">
+    <button type="button" class="p" id="adminLogin">כניסה לניהול</button>
+    <button type="button" id="adminLogout" hidden>יציאה</button>
+  </div>
+  <div id="adminStatus" class="sub" style="margin-top:8px"></div>
+  <div id="adminTestList" style="margin-top:10px"></div>
+</details>
 <div class="card drop" id="drop">
   <div><b>גררו לכאן את קובץ הבחינה (PDF)</b> או לחצו לבחירה</div>
   <input type="file" id="file" accept=".pdf" hidden>
@@ -107,6 +123,92 @@ details summary{cursor:pointer;font-weight:600}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
+
+// ---------- Cloud library and publishing management ----------
+const API_BASE = 'https://safe-read-drive-api.onrender.com';
+const cloudList = $('cloudTestList');
+const adminList = $('adminTestList');
+function makeNode(tag, text, cls) {
+  const n=document.createElement(tag);
+  if(text!==undefined)n.textContent=text;
+  if(cls)n.className=cls;
+  return n;
+}
+async function refreshPublicTests() {
+  cloudList.innerHTML='';
+  try {
+    const r=await fetch(API_BASE+'/api/tests',{cache:'no-store'});
+    if(!r.ok)throw new Error('API '+r.status);
+    const data=await r.json();
+    if(!data.tests.length){cloudList.append(makeNode('span','אין כרגע בחינות שפורסמו.','sub'));return}
+    data.tests.forEach(t=>{
+      const b=makeNode('button',t.title,'');
+      b.type='button';b.className='p';b.onclick=async()=>{
+        b.disabled=true;b.textContent='טוען...';
+        try{
+          const fileRes=await fetch(API_BASE+'/api/tests/'+encodeURIComponent(t.id)+'/file');
+          if(!fileRes.ok)throw new Error('לא ניתן לפתוח את הבחינה ('+fileRes.status+')');
+          const blob=await fileRes.blob();
+          await load(new File([blob],t.title.toLowerCase().endsWith('.pdf')?t.title:t.title+'.pdf',{type:'application/pdf'}));
+        }catch(e){$('msg').textContent=e.message;b.disabled=false;b.textContent=t.title}
+      };
+      cloudList.append(b);
+    });
+  } catch(e) {
+    cloudList.append(makeNode('span','רשימת הבחינות אינה זמינה כרגע.','sub'));
+  }
+}
+function currentAdminToken(){return sessionStorage.getItem('safeReadAdminToken')||''}
+async function adminFetch(path, options={}) {
+  return fetch(API_BASE+path,{...options,headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAdminToken(),...(options.headers||{})},cache:'no-store'});
+}
+let adminAuthenticated=false;
+async function refreshAdminTests() {
+  adminAuthenticated=false;
+  adminList.innerHTML='טוען...';
+  try{
+    const r=await adminFetch('/api/admin/tests');
+    if(r.status===401){sessionStorage.removeItem('safeReadAdminToken');throw new Error('קוד הניהול שגוי.')}
+    if(!r.ok)throw new Error('לא ניתן לטעון את תיקיית המקור ('+r.status+').');
+    const data=await r.json();adminAuthenticated=true;adminList.innerHTML='';
+    if(!data.tests.length){adminList.textContent='לא נמצאו קובצי PDF בתיקיית המקור.';return}
+    data.tests.forEach(t=>{
+      const row=makeNode('div');row.style.cssText='display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--bd);padding:10px 0';
+      const check=makeNode('input');check.type='checkbox';check.checked=t.isPublished;check.setAttribute('aria-label','פרסום '+t.title);
+      const title=makeNode('input');title.type='text';title.value=t.title;title.style.cssText='flex:1;min-width:160px;font:inherit;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)';
+      const save=makeNode('button','שמור');save.type='button';
+      const status=makeNode('span',t.isPublished?'מפורסם':'לא מפורסם','sub');
+      async function saveTest(){
+        check.disabled=true;save.disabled=true;status.textContent='שומר...';
+        try{
+          const response=await adminFetch('/api/admin/tests/'+encodeURIComponent(t.id),{method:'PUT',body:JSON.stringify({isPublished:check.checked,title:title.value})});
+          if(!response.ok)throw new Error('השמירה נכשלה ('+response.status+')');
+          status.textContent=check.checked?'מפורסם':'לא מפורסם';
+          await refreshPublicTests();
+        }catch(e){status.textContent=e.message}
+        check.disabled=false;save.disabled=false;
+      }
+      check.onchange=saveTest;save.onclick=saveTest;
+      row.append(check,title,save,status);adminList.append(row);
+    });
+  }catch(e){adminList.textContent=e.message;adminAuthenticated=false}
+}
+$('adminLogin').onclick=async()=>{
+  const token=$('adminToken').value.trim();if(!token){$('adminStatus').textContent='יש להזין קוד ניהול.';return}
+  sessionStorage.setItem('safeReadAdminToken',token);
+  $('adminStatus').textContent='בודק הרשאה...';
+  await refreshAdminTests();
+  if(!adminAuthenticated){sessionStorage.removeItem('safeReadAdminToken');$('adminStatus').textContent='הכניסה נכשלה. בדוק את הקוד ואת הגדרות השירות.';$('adminLogout').hidden=true;}
+  else{$('adminStatus').textContent='מחובר לממשק הניהול.';$('adminLogout').hidden=false;$('adminToken').value='';}
+};
+$('adminLogout').onclick=()=>{
+  sessionStorage.removeItem('safeReadAdminToken');adminList.innerHTML='';$('adminStatus').textContent='יצאת מממשק הניהול.';$('adminLogout').hidden=true;
+};
+if(currentAdminToken()){$('adminStatus').textContent='נמצאה כניסת ניהול פעילה בכרטיסייה זו.';$('adminLogout').hidden=false;refreshAdminTests()}
+refreshPublicTests();
+
+</script>
+<script>
 const synth=window.speechSynthesis;
 let pdf=null,pages=[],marks=[],pending=null,lastText='',run=0,cssW=0,voices=[],temp=null,lineCache=null,anchor=null,rangeMode=false,lineMode=true;
 
