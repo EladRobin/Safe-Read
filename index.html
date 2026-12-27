@@ -27,6 +27,12 @@ details summary{cursor:pointer;font-weight:600}
 #pages{display:flex;flex-direction:column;align-items:center;gap:14px}
 .page{position:relative;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25);direction:ltr;flex:none}
 .page canvas{display:block}
+.docx-page{width:min(100%,900px);min-height:70vh;padding:34px 42px;direction:rtl;text-align:right;overflow-wrap:anywhere}
+.docx-content{position:relative;z-index:1;direction:rtl;text-align:right;line-height:1.7;font-family:Arial,sans-serif;color:#222}
+.docx-content table{border-collapse:collapse;max-width:100%;width:100%;margin:12px 0}
+.docx-content td,.docx-content th{border:1px solid #999;padding:6px;vertical-align:top}
+.docx-content img{max-width:100%;height:auto}
+.docx-content p{margin:.45em 0}
 .hl{position:absolute;inset:0;pointer-events:none}
 .hl div{position:absolute;background:rgba(255,226,0,.5);mix-blend-mode:multiply;border-radius:2px}
 .hl div.t{background:rgba(47,111,237,.35)}
@@ -62,8 +68,8 @@ details summary{cursor:pointer;font-weight:600}
   <div id="adminTestList" style="margin-top:10px"></div>
 </details>
 <div class="card drop" id="drop">
-  <div><b>גררו לכאן את קובץ הבחינה (PDF)</b> או לחצו לבחירה</div>
-  <input type="file" id="file" accept=".pdf" hidden>
+  <div><b>גררו לכאן קובץ בחינה (PDF או Word)</b> או לחצו לבחירה</div>
+  <input type="file" id="file" accept=".pdf,.docx" hidden>
 </div>
 <div id="msg" class="sub"></div>
 
@@ -121,6 +127,8 @@ details summary{cursor:pointer;font-weight:600}
 </div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.2.6/purify.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 
@@ -149,7 +157,8 @@ async function refreshPublicTests() {
           const fileRes=await fetch(API_BASE+'/api/tests/'+encodeURIComponent(t.id)+'/file');
           if(!fileRes.ok)throw new Error('לא ניתן לפתוח את הבחינה ('+fileRes.status+')');
           const blob=await fileRes.blob();
-          await load(new File([blob],t.title.toLowerCase().endsWith('.pdf')?t.title:t.title+'.pdf',{type:'application/pdf'}));
+          const mime=t.mimeType||(t.title.toLowerCase().endsWith('.docx')?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'application/pdf');
+          await load(new File([blob],t.title,{type:mime}));
         }catch(e){$('msg').textContent=e.message;b.disabled=false;b.textContent=t.title}
       };
       cloudList.append(b);
@@ -171,7 +180,7 @@ async function refreshAdminTests() {
     if(r.status===401){sessionStorage.removeItem('safeReadAdminToken');throw new Error('קוד הניהול שגוי.')}
     if(!r.ok)throw new Error('לא ניתן לטעון את תיקיית המקור ('+r.status+').');
     const data=await r.json();adminAuthenticated=true;adminList.innerHTML='';
-    if(!data.tests.length){adminList.textContent='לא נמצאו קובצי PDF בתיקיית המקור.';return}
+    if(!data.tests.length){adminList.textContent='לא נמצאו קובצי PDF או Word (DOCX) בתיקיית המקור.';return}
     data.tests.forEach(t=>{
       const row=makeNode('div');row.style.cssText='display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--bd);padding:10px 0';
       const check=makeNode('input');check.type='checkbox';check.checked=t.isPublished;check.setAttribute('aria-label','פרסום '+t.title);
@@ -328,9 +337,24 @@ function speak(text,raw){
 async function load(f){
   $('msg').textContent='טוען את הבחינה...';
   try{
+    const isDocx=/\.docx$/i.test(f.name)||f.type==='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    marks=[];pending=null;temp=null;anchor=null;lineCache=null;$('drop').hidden=true;
+    if(isDocx){
+      if(!window.mammoth||!window.DOMPurify)throw new Error('ספריות Word לא נטענו. רענן את האתר ונסה שוב.');
+      pdf=null;$('pages').innerHTML='';pages=[];
+      const result=await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()});
+      const div=document.createElement('div');div.className='page docx-page';
+      const hl=document.createElement('div');hl.className='hl';
+      const content=document.createElement('div');content.className='docx-content';
+      content.innerHTML=DOMPurify.sanitize(result.value,{USE_PROFILES:{html:true}});
+      div.append(content,hl);$('pages').append(div);pages.push({div,hl});
+      drawMarks();
+      $('msg').textContent=result.messages&&result.messages.length?'המסמך נטען; ייתכן שחלק מהעיצוב או התוכן המורכב לא הועבר.':'מסמך Word נטען בהצלחה.';
+      return;
+    }
+    if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf')throw new Error('נתמכים קובצי PDF וקובצי Word מסוג DOCX בלבד.');
     pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
-    marks=[];pending=null;$('drop').hidden=true;
     await renderAll();
   }catch(e){$('msg').textContent='שגיאה בטעינת הקובץ: '+e.message}
 }
