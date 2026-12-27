@@ -99,8 +99,8 @@ app.get("/api/tests/:id/file", async (req, res) => {
   try {
     const doc = await db.collection("tests").doc(req.params.id).get();
     if (!doc.exists || doc.data().isPublished !== true) return res.sendStatus(404);
-    const meta = await drive.files.get({ fileId: req.params.id, fields: "id,name,mimeType", supportsAllDrives: true });
-    if (meta.data.mimeType !== "application/pdf") return res.sendStatus(404);
+    const meta = await drive.files.get({ fileId: req.params.id, fields: "id,name,mimeType,parents", supportsAllDrives: true });
+    if (meta.data.mimeType !== "application/pdf" || !(meta.data.parents || []).includes(FOLDER_ID)) return res.sendStatus(404);
     const safeName = (meta.data.name || "exam.pdf").replace(/[\r\n"]/g, "_");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="exam.pdf"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
