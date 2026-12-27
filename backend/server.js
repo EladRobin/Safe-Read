@@ -65,7 +65,7 @@ async function getDriveFiles() {
   let pageToken;
   do {
     const result = await drive.files.list({
-      q: `'${FOLDER_ID}' in parents and trashed = false and mimeType = 'application/pdf'`,
+      q: `'${FOLDER_ID}' in parents and trashed = false and (mimeType = 'application/pdf' or mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')`,
       fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime)",
       pageSize: 1000,
       orderBy: "name",
@@ -84,7 +84,7 @@ app.get("/api/tests", async (_req, res) => {
   if (!ready(res)) return;
   try {
     const snap = await db.collection("tests").where("isPublished", "==", true).get();
-    const items = snap.docs.map(doc => ({ id: doc.id, title: doc.data().title || "בחינה" }));
+    const items = snap.docs.map(doc => ({ id: doc.id, title: doc.data().title || "בחינה", mimeType: doc.data().mimeType || "application/pdf" }));
     items.sort((a,b) => a.title.localeCompare(b.title, "he"));
     res.setHeader("Cache-Control", "no-store");
     res.json({ tests: items });
@@ -100,9 +100,9 @@ app.get("/api/tests/:id/file", async (req, res) => {
     const doc = await db.collection("tests").doc(req.params.id).get();
     if (!doc.exists || doc.data().isPublished !== true) return res.sendStatus(404);
     const meta = await drive.files.get({ fileId: req.params.id, fields: "id,name,mimeType,parents", supportsAllDrives: true });
-    if (meta.data.mimeType !== "application/pdf" || !(meta.data.parents || []).includes(FOLDER_ID)) return res.sendStatus(404);
+    if (!["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(meta.data.mimeType) || !(meta.data.parents || []).includes(FOLDER_ID)) return res.sendStatus(404);
     const safeName = (meta.data.name || "exam.pdf").replace(/[\r\n"]/g, "_");
-    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Type", meta.data.mimeType);
     res.setHeader("Content-Disposition", `inline; filename="exam.pdf"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
     res.setHeader("Cache-Control", "no-store");
     const file = await drive.files.get({ fileId: req.params.id, alt: "media", supportsAllDrives: true }, { responseType: "stream" });
@@ -126,6 +126,7 @@ app.get("/api/admin/tests", admin, async (_req, res) => {
     res.json({ tests: files.map(f => ({
       id: f.id, title: states.get(f.id)?.title || f.name,
       isPublished: states.get(f.id)?.isPublished === true,
+      mimeType: f.mimeType,
       modifiedTime: f.modifiedTime || null, size: f.size || null
     })) });
   } catch (error) {
@@ -140,10 +141,10 @@ app.put("/api/admin/tests/:id", admin, async (req, res) => {
   if (typeof isPublished !== "boolean") return res.status(400).json({ error: "isPublished must be boolean" });
   try {
     const file = await drive.files.get({ fileId: req.params.id, fields: "id,name,mimeType,parents", supportsAllDrives: true });
-    if (file.data.mimeType !== "application/pdf" || !(file.data.parents || []).includes(FOLDER_ID)) return res.sendStatus(404);
+    if (!["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(file.data.mimeType) || !(file.data.parents || []).includes(FOLDER_ID)) return res.sendStatus(404);
     const safeTitle = typeof title === "string" && title.trim() ? title.trim().slice(0, 180) : file.data.name;
     await db.collection("tests").doc(req.params.id).set({
-      title: safeTitle, isPublished, sourceFolderId: FOLDER_ID, updatedAt: FieldValue.serverTimestamp()
+      title: safeTitle, mimeType: file.data.mimeType, isPublished, sourceFolderId: FOLDER_ID, updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
     res.json({ ok: true, id: req.params.id, title: safeTitle, isPublished });
   } catch (error) {
