@@ -429,8 +429,15 @@ async function renderAll(){
     div.append(cv,hl,tl);box.append(div);pages.push({div,hl,cv,tl});
     await pg.render({canvasContext:cv.getContext('2d'),viewport:pg.getViewport({scale:sc*dpr})}).promise;
     const tc=await pg.getTextContent();
-    if(tc.items.length){hasText=true;await pdfjsLib.renderTextLayer({textContentSource:tc,container:tl,viewport:vp,textDivs:[]}).promise;}
-    else{await recognizeCanvas(cv,tl,n);hasText=true;}
+    const nativeText=tc.items.map(item=>item.str||'').join(' ').trim();
+    // Scanned worksheets often contain only a digital header/footer. Treat sparse text as a scanned page.
+    if(nativeText.length>=500){
+      hasText=true;
+      await pdfjsLib.renderTextLayer({textContentSource:tc,container:tl,viewport:vp,textDivs:[]}).promise;
+    }else{
+      await recognizeCanvas(cv,tl,n);
+      hasText=true;
+    }
     if(n===1)drawMarks();
   }
   drawMarks();
