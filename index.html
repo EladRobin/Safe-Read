@@ -40,6 +40,7 @@ details summary{cursor:pointer;font-weight:600}
 .textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-align:initial;-webkit-text-size-adjust:none}
 .textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0% 0%}
 .textLayer ::selection{background:rgba(47,111,237,.35)}
+.textLayer .ocr-line{position:absolute;display:block;color:transparent;white-space:pre;overflow:hidden;cursor:text;user-select:text;-webkit-user-select:text;line-height:1;}
 .textLayer .endOfContent{display:block;position:absolute;inset:0;top:100%;z-index:-1;cursor:default;user-select:none}
 #bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--bd);padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));box-shadow:0 -4px 14px rgba(0,0,0,.15);z-index:20}
 #bar .in{max-width:940px;margin:0 auto}
@@ -68,8 +69,8 @@ details summary{cursor:pointer;font-weight:600}
   <div id="adminTestList" style="margin-top:10px"></div>
 </details>
 <div class="card drop" id="drop">
-  <div><b>גררו לכאן קובץ בחינה (PDF או Word)</b> או לחצו לבחירה</div>
-  <input type="file" id="file" accept=".pdf,.docx" hidden>
+  <div><b>גררו לכאן קובץ בחינה (PDF, Word או תמונה)</b> או לחצו לבחירה</div>
+  <input type="file" id="file" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" hidden>
 </div>
 <div id="msg" class="sub"></div>
 
@@ -129,6 +130,7 @@ details summary{cursor:pointer;font-weight:600}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.2.6/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 
@@ -333,6 +335,57 @@ function speak(text,raw){
   })},60);
 }
 
+// ---------- OCR (Hebrew + English) ----------
+let ocrWorker=null,ocrReady=null;
+async function getOCRWorker(){
+  if(ocrWorker)return ocrWorker;
+  if(ocrReady)return ocrReady;
+  if(!window.Tesseract)throw new Error('מנוע זיהוי הטקסט לא נטען. בדוק חיבור לאינטרנט ורענן את האתר.');
+  ocrReady=(async()=>{
+    $('msg').textContent='מכין מנוע זיהוי טקסט בעברית ובאנגלית...';
+    const worker=await Tesseract.createWorker('heb+eng',1,{logger:m=>{
+      if(m.status==='loading language traineddata')$('msg').textContent='מוריד נתוני זיהוי עברית ואנגלית...';
+      else if(m.status==='recognizing text')$('msg').textContent='מזהה טקסט בתמונה... '+Math.round((m.progress||0)*100)+'%';
+    }});
+    ocrWorker=worker;return worker;
+  })();
+  try{return await ocrReady}catch(e){ocrReady=null;throw e}
+}
+async function recognizeCanvas(canvas,layer,pageNo){
+  const worker=await getOCRWorker();
+  $('msg').textContent='מזהה טקסט בעמוד '+pageNo+'...';
+  const result=await worker.recognize(canvas);
+  const lines=result.data.lines||[];
+  layer.innerHTML='';
+  lines.forEach(line=>{
+    const b=line.bbox;if(!line.text||!line.text.trim())return;
+    const span=document.createElement('span');span.className='ocr-line';span.textContent=line.text.trim();
+    const x=b.x0/canvas.width,y=b.y0/canvas.height,w=(b.x1-b.x0)/canvas.width,h=(b.y1-b.y0)/canvas.height;
+    span.style.left=(x*100)+'%';span.style.top=(y*100)+'%';span.style.width=(w*100)+'%';span.style.height=(h*100)+'%';
+    span.style.fontSize=Math.max(8,h*layer.clientHeight*.82)+'px';
+    span.style.direction=/[\\u0590-\\u05ff]/.test(line.text)?'rtl':'ltr';
+    layer.append(span);
+  });
+  return lines.length;
+}
+async function loadImageFile(file){
+  $('pages').innerHTML='';pages=[];pdf=null;marks=[];pending=null;temp=null;anchor=null;lineCache=null;
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();img.src=url;await img.decode();
+    const maxWidth=1800,scale=Math.min(1,maxWidth/img.naturalWidth),w=Math.round(img.naturalWidth*scale),h=Math.round(img.naturalHeight*scale);
+    const div=document.createElement('div');div.className='page';div.style.width='100%';div.style.maxWidth='900px';div.style.aspectRatio=w+'/'+h;div.style.height='auto';
+    const cv=document.createElement('canvas');cv.width=w;cv.height=h;cv.style.width='100%';cv.style.height='auto';
+    const ctx=cv.getContext('2d');ctx.drawImage(img,0,0,w,h);
+    const hl=document.createElement('div');hl.className='hl';const tl=document.createElement('div');tl.className='textLayer';
+    div.append(cv,hl,tl);$('pages').append(div);pages.push({div,hl,cv,tl});
+    $('drop').hidden=true;
+    const count=await recognizeCanvas(cv,tl,1);
+    lineCache=null;drawMarks();
+    $('msg').textContent=count?'התמונה פוענחה בהצלחה. אפשר לסמן את הטקסט ולהאזין.':'לא זוהה טקסט בתמונה. נסה צילום חד וברור יותר.';
+  }finally{URL.revokeObjectURL(url)}
+}
+
 // ---------- PDF rendering ----------
 async function load(f){
   $('msg').textContent='טוען את הבחינה...';
@@ -379,7 +432,7 @@ async function renderAll(){
   }
   drawMarks();
   lineCache=null;
-  $('msg').textContent=hasText?'':'⚠️ בקובץ אין שכבת טקסט (כנראה סריקה), לכן אי אפשר לסמן בו טקסט.';
+  $('msg').textContent=hasText?'הבחינה נטענה. אפשר לסמן ולהאזין לטקסט.':'לא נמצא טקסט שניתן לקריאה בקובץ.';
 }
 let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{
   const w=Math.min($('pages').clientWidth||innerWidth,900);if(pdf&&Math.abs(w-cssW)>40)renderAll()},300)});
