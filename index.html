@@ -368,8 +368,11 @@ async function getMathOCRWorker(){
   try{return await mathOcrReady}catch(e){mathOcrReady=null;throw e}
 }
 function looksLikeMathLine(text){
-  const t=text||'',hasMath=/[0-9=+−\-×÷*/^√<>≤≥]/.test(t),hasLatin=/[a-zA-Z]/.test(t);
-  return hasMath&&(hasLatin||/[=+−\-×÷*/^√<>≤≥]/.test(t))&&!/[\u0590-\u05ff]{5,}/.test(t);
+  const t=text||'';
+  const hasNumbers=(t.match(/[0-9]/g)||[]).length>=2;
+  const hasMathCue=/[=+−\-×÷*/^√<>≤≥]/.test(t)||/(?:שווה|אחוז|איקס|וואי)/.test(t);
+  // Mixed Hebrew/math lines must also be checked: Hebrew OCR often mistakes x/y for Hebrew words.
+  return hasNumbers&&hasMathCue;
 }
 async function refineMathLine(ocrCanvas,line){
   if(!looksLikeMathLine(line.text))return line.text;
@@ -381,7 +384,9 @@ async function refineMathLine(ocrCanvas,line){
   const result=await worker.recognize(crop);
   const candidate=(result.data.text||'').replace(/\s+/g,' ').trim();
   const score=(candidate.match(/[0-9=+−\-×÷*/^√<>≤≥]/g)||[]).length;
-  return score>=1&&candidate.length>=2?candidate:line.text;
+  const hasVariable=/[xy]/i.test(candidate);
+  // Prefer a clean Latin mathematical transcription over a mixed-script OCR guess.
+  return score>=3&&hasVariable&&candidate.length>=4?candidate:line.text;
 }
 async function recognizeCanvas(canvas,layer,pageNo){
   const worker=await getOCRWorker();
