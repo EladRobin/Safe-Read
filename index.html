@@ -390,6 +390,8 @@ async function loadImageFile(file){
 async function load(f){
   $('msg').textContent='טוען את הבחינה...';
   try{
+    const isImage=/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(f.name)||f.type.startsWith('image/');
+    if(isImage){await loadImageFile(f);return}
     const isDocx=/\.docx$/i.test(f.name)||f.type==='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     marks=[];pending=null;temp=null;anchor=null;lineCache=null;$('drop').hidden=true;
     if(isDocx){
@@ -405,7 +407,7 @@ async function load(f){
       $('msg').textContent=result.messages&&result.messages.length?'המסמך נטען; ייתכן שחלק מהעיצוב או התוכן המורכב לא הועבר.':'מסמך Word נטען בהצלחה.';
       return;
     }
-    if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf')throw new Error('נתמכים קובצי PDF וקובצי Word מסוג DOCX בלבד.');
+    if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf')throw new Error('נתמכים PDF, Word מסוג DOCX ותמונות JPG/PNG/WEBP.');
     pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
     await renderAll();
@@ -424,10 +426,11 @@ async function renderAll(){
     cv.style.width='100%';cv.style.height='100%';
     const hl=document.createElement('div');hl.className='hl';
     const tl=document.createElement('div');tl.className='textLayer';tl.style.setProperty('--scale-factor',sc);
-    div.append(cv,hl,tl);box.append(div);pages.push({div,hl});
+    div.append(cv,hl,tl);box.append(div);pages.push({div,hl,cv,tl});
     await pg.render({canvasContext:cv.getContext('2d'),viewport:pg.getViewport({scale:sc*dpr})}).promise;
-    const tc=await pg.getTextContent();if(tc.items.length)hasText=true;
-    await pdfjsLib.renderTextLayer({textContentSource:tc,container:tl,viewport:vp,textDivs:[]}).promise;
+    const tc=await pg.getTextContent();
+    if(tc.items.length){hasText=true;await pdfjsLib.renderTextLayer({textContentSource:tc,container:tl,viewport:vp,textDivs:[]}).promise;}
+    else{await recognizeCanvas(cv,tl,n);hasText=true;}
     if(n===1)drawMarks();
   }
   drawMarks();
