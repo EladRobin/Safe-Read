@@ -353,17 +353,33 @@ async function getOCRWorker(){
 }
 async function recognizeCanvas(canvas,layer,pageNo){
   const worker=await getOCRWorker();
-  $('msg').textContent='מזהה טקסט בעמוד '+pageNo+'...';
-  const result=await worker.recognize(canvas);
+  $('msg').textContent='משפר את התמונה ומזהה טקסט בעמוד '+pageNo+'...';
+  // Enlarge and improve contrast before OCR; scanned exam text is often too small at display resolution.
+  const scale=2,ocrCanvas=document.createElement('canvas');
+  ocrCanvas.width=canvas.width*scale;ocrCanvas.height=canvas.height*scale;
+  const ox=ocrCanvas.getContext('2d',{willReadFrequently:true});
+  ox.imageSmoothingEnabled=true;ox.imageSmoothingQuality='high';
+  ox.drawImage(canvas,0,0,ocrCanvas.width,ocrCanvas.height);
+  const pixels=ox.getImageData(0,0,ocrCanvas.width,ocrCanvas.height),d=pixels.data;
+  for(let i=0;i<d.length;i+=4){
+    const gray=(d[i]*0.299+d[i+1]*0.587+d[i+2]*0.114);
+    const enhanced=Math.max(0,Math.min(255,(gray-150)*1.65+150));
+    d[i]=d[i+1]=d[i+2]=enhanced;
+  }
+  ox.putImageData(pixels,0,0);
+  const result=await worker.recognize(ocrCanvas);
   const lines=result.data.lines||[];
   layer.innerHTML='';
   lines.forEach(line=>{
     const b=line.bbox;if(!line.text||!line.text.trim())return;
     const span=document.createElement('span');span.className='ocr-line';span.textContent=line.text.trim();
-    const x=b.x0/canvas.width,y=b.y0/canvas.height,w=(b.x1-b.x0)/canvas.width,h=(b.y1-b.y0)/canvas.height;
+    const x=b.x0/(ocrCanvas.width),y=b.y0/(ocrCanvas.height),w=(b.x1-b.x0)/ocrCanvas.width,h=(b.y1-b.y0)/ocrCanvas.height;
     span.style.left=(x*100)+'%';span.style.top=(y*100)+'%';span.style.width=(w*100)+'%';span.style.height=(h*100)+'%';
-    span.style.fontSize=Math.max(8,h*layer.clientHeight*.82)+'px';
-    span.style.direction=/[\\u0590-\\u05ff]/.test(line.text)?'rtl':'ltr';
+    span.style.fontSize=Math.max(9,h*layer.clientHeight*.86)+'px';
+    const heb=/[\\u0590-\\u05ff]/.test(line.text);
+    span.style.direction=heb?'rtl':'ltr';
+    span.style.unicodeBidi='plaintext';
+    span.style.textAlign=heb?'right':'left';
     layer.append(span);
   });
   return lines.length;
