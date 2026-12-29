@@ -336,7 +336,7 @@ function speak(text,raw){
 }
 
 // ---------- OCR (Hebrew + English) ----------
-let ocrWorker=null,ocrReady=null;
+let ocrWorker=null,ocrReady=null,mathOcrWorker=null,mathOcrReady=null;
 async function getOCRWorker(){
   if(ocrWorker)return ocrWorker;
   if(ocrReady)return ocrReady;
@@ -350,6 +350,38 @@ async function getOCRWorker(){
     ocrWorker=worker;return worker;
   })();
   try{return await ocrReady}catch(e){ocrReady=null;throw e}
+}
+// A second, English-only pass is used only for lines that look mathematical.
+// It runs locally in the browser and adds no paid API or server dependency.
+async function getMathOCRWorker(){
+  if(mathOcrWorker)return mathOcrWorker;
+  if(mathOcrReady)return mathOcrReady;
+  mathOcrReady=(async()=>{
+    const worker=await Tesseract.createWorker('eng',1);
+    await worker.setParameters({
+      tessedit_pageseg_mode:Tesseract.PSM.SINGLE_LINE,
+      preserve_interword_spaces:'1',
+      tessedit_char_whitelist:'0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+-−=<>≤≥×÷*/^().,:%√π'
+    });
+    mathOcrWorker=worker;return worker;
+  })();
+  try{return await mathOcrReady}catch(e){mathOcrReady=null;throw e}
+}
+function looksLikeMathLine(text){
+  const t=text||'',hasMath=/[0-9=+−\-×÷*/^√<>≤≥]/.test(t),hasLatin=/[a-zA-Z]/.test(t);
+  return hasMath&&(hasLatin||/[=+−\-×÷*/^√<>≤≥]/.test(t))&&!/[\u0590-\u05ff]{5,}/.test(t);
+}
+async function refineMathLine(ocrCanvas,line){
+  if(!looksLikeMathLine(line.text))return line.text;
+  const b=line.bbox,pad=Math.max(8,Math.round((b.y1-b.y0)*.35));
+  const x=Math.max(0,b.x0-8),y=Math.max(0,b.y0-pad),right=Math.min(ocrCanvas.width,b.x1+8),bottom=Math.min(ocrCanvas.height,b.y1+pad);
+  const crop=document.createElement('canvas');crop.width=Math.max(1,right-x);crop.height=Math.max(1,bottom-y);
+  crop.getContext('2d').drawImage(ocrCanvas,x,y,crop.width,crop.height,0,0,crop.width,crop.height);
+  const worker=await getMathOCRWorker();
+  const result=await worker.recognize(crop);
+  const candidate=(result.data.text||'').replace(/\s+/g,' ').trim();
+  const score=(candidate.match(/[0-9=+−\-×÷*/^√<>≤≥]/g)||[]).length;
+  return score>=1&&candidate.length>=2?candidate:line.text;
 }
 async function recognizeCanvas(canvas,layer,pageNo){
   const worker=await getOCRWorker();
@@ -370,9 +402,13 @@ async function recognizeCanvas(canvas,layer,pageNo){
   const result=await worker.recognize(ocrCanvas);
   const lines=result.data.lines||[];
   layer.innerHTML='';
-  lines.forEach(line=>{
-    const b=line.bbox;if(!line.text||!line.text.trim())return;
-    const span=document.createElement('span');span.className='ocr-line';span.textContent=line.text.trim();
+  for(const line of lines){
+    const b=line.bbox;if(!line.text||!line.text.trim())continue;
+    let recognized=line.text.trim();
+    if(looksLikeMathLine(recognized)){
+      try{recognized=await refineMathLine(ocrCanvas,line)}catch(e){console.warn('Math OCR pass failed; keeping Hebrew/English OCR result',e)}
+    }
+    const span=document.createElement('span');span.className='ocr-line';span.textContent=recognized;
     const x=b.x0/(ocrCanvas.width),y=b.y0/(ocrCanvas.height),w=(b.x1-b.x0)/ocrCanvas.width,h=(b.y1-b.y0)/ocrCanvas.height;
     span.style.left=(x*100)+'%';span.style.top=(y*100)+'%';span.style.width=(w*100)+'%';span.style.height=(h*100)+'%';
     span.style.fontSize=Math.max(9,h*layer.clientHeight*.86)+'px';
@@ -381,7 +417,7 @@ async function recognizeCanvas(canvas,layer,pageNo){
     span.style.unicodeBidi='plaintext';
     span.style.textAlign=heb?'right':'left';
     layer.append(span);
-  });
+  }
   return lines.length;
 }
 async function loadImageFile(file){
